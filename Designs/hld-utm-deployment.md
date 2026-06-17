@@ -1,23 +1,25 @@
-# High-Level Design (HLD): Secure Corporate Enterprise Infrastructure
+# High-Level Design (HLD): Secure Enterprise Hybrid Network
 
-**Author:** Network Infrastructure Engineer  
-**Status:** Production-Ready Blueprint  
-**Target Architecture:** Secure On-Premises Hybrid Corporate Infrastructure  
+**Document type:** Architecture documentation (reconstructed, sanitized reference design)
+**Author's role in this environment:** Implemented, maintained, and hardened this architecture in production over approximately four years; this document was not part of the original design process but is written here as a formal HLD based on direct operational knowledge of the environment.
+**Target Architecture:** Secure On-Premises Hybrid Corporate Infrastructure
 
 ---
 
 ## 1. Executive Summary
 
-This High-Level Design (HLD) defines the architecture for a highly secure, micro-segmented corporate network infrastructure. The architecture balances high-throughput internal switching, high-density server virtualization, and rigorous perimeter defense controls. The core objectives of this design are absolute traffic visibility, enforcement of zero-trust network access, and the mitigation of internal and external threat vectors.
+This document describes the architecture of a secure, micro-segmented corporate network that I operated and maintained as a Network Security Engineer. The design balances high-throughput internal switching, virtualized server infrastructure, and firewall-centric perimeter defense. Its core properties are full traffic visibility, zero-trust-style access control between zones, and layered mitigation of internal and external threats.
+
+The architecture itself predates my involvement — my role was to implement changes within it, maintain and harden its components, and keep it operating reliably. This document reconstructs and generalizes that architecture (with all company-identifying details removed) as a way of demonstrating my understanding of enterprise network design, independent of who originally authored it.
 
 ## 2. Architectural Overview & Topology
 
-The infrastructure utilizes an enterprise edge firewall to act as a centralized policy enforcement engine across all core logical boundaries. The design splits the network into four macro zones:
+The infrastructure uses an enterprise edge firewall as the centralized policy enforcement point across all core logical boundaries. The network is split into four macro zones:
 
-* **The Internet/Edge WAN Zone:** Handled by a MikroTik modem routing public ISP traffic.
-* **The Inter-Site WAN Zone:** Handled by a Cisco Router provisioning dedicated MPLS backhaul connections to corporate remote branches.
-* **The Virtual Compute Zone:** Two enterprise-grade HPE ProLiant DL380 G9 servers running VMware ESXi 8.0 hypervisors managed by vCenter.
-* **The Local Campus LAN Zone:** A Layer 3 Cisco 3750G core switch cascading to Layer 2 Cisco Catalyst access switches providing segmented endpoint connectivity.
+* **The Internet/Edge WAN Zone:** A MikroTik device routing public ISP traffic.
+* **The Inter-Site WAN Zone:** A Cisco router provisioning dedicated MPLS backhaul connections to remote branches.
+* **The Virtual Compute Zone:** Two HPE ProLiant DL380 G9 servers running VMware ESXi 8.0, managed by vCenter.
+* **The Local Campus LAN Zone:** A Layer 3 Cisco 3750G core switch cascading to Layer 2 Cisco Catalyst access switches.
 
 ---
 
@@ -25,29 +27,31 @@ The infrastructure utilizes an enterprise edge firewall to act as a centralized 
 
 ### 3.1 VLAN & Micro-Segmentation Framework
 
-Traffic separation is maintained through end-to-end IEEE 802.1Q tagging mapped across virtual switches, physical trunks, and sub-interfaces on the security appliance. Rather than hosting servers on a singular flat subnet, virtual machine assets are strictly micro-segmented by functional profile into independent logical zones.
+Traffic separation is maintained through end-to-end IEEE 802.1Q tagging across virtual switches, physical trunks, and firewall sub-interfaces. Rather than a flat subnet, virtual machine assets are segmented by functional role into independent zones.
 
 | Functional Zone / Application | VLAN ID | Network Address | Subnet Mask | Gateway Location | Purpose / Description |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Zone: management** | VLAN 500 | `10.150.70.0` | `/25` (`255.255.255.128`) | Firewall | Hardened In-Band Network & Hypervisor Management |
-| **Zone: server_CORE** | VLAN 10 | `10.150.10.0` | `/28` (`255.255.255.240`) | Firewall | Main DC, WSUS, Central Syslog Server |
-| **Zone: server_APPS** | VLAN 20 | `10.150.20.0` | `/28` (`255.255.255.240`) | Firewall | ADD DC, Wazuh Node, Accounting / Auth VM |
-| **Zone: server_BACKUP** | VLAN 180 | `10.150.69.56` | `/29` (`255.255.255.248`) | Firewall | Veeam Backup Target Environment (Max 6 hosts) |
-| **Zone: campus_IT** | VLAN 40 | `10.150.40.0` | `/24` (`255.255.255.0`) | Firewall | IT Administrators & Network Operations |
-| **Zone: campus_FINANCE** | VLAN 50 | `10.150.50.0` | `/24` (`255.255.255.0`) | Core Switch | Finance Department Workstations |
-| **Zone: campus_FLOOR2** | VLAN 60 | `10.150.60.0` | `/24` (`255.255.255.0`) | Core Switch | General Employee Workstations (Floor 2) |
-| **Zone: campus_FLOOR3** | VLAN 70 | `10.150.70.128` | `/24` (`255.255.255.0`) | Core Switch | General Employee Workstations (Floor 3) |
+| **Zone: management** | VLAN 500 | `10.150.70.0` | `/25` (`255.255.255.128`) | Firewall | Hardened in-band network & hypervisor management |
+| **Zone: server_CORE** | VLAN 10 | `10.150.10.0` | `/28` (`255.255.255.240`) | Firewall | Main DC, WSUS, central syslog server |
+| **Zone: server_APPS** | VLAN 20 | `10.150.20.0` | `/28` (`255.255.255.240`) | Firewall | ADD DC, Wazuh node, accounting/auth VM |
+| **Zone: server_BACKUP** | VLAN 180 | `10.150.69.56` | `/29` (`255.255.255.248`) | Firewall | Veeam backup target environment (max 6 hosts) |
+| **Zone: campus_IT** | VLAN 40 | `10.150.40.0` | `/24` (`255.255.255.0`) | Firewall | IT administrators & network operations |
+| **Zone: campus_FINANCE** | VLAN 50 | `10.150.50.0` | `/24` (`255.255.255.0`) | Core switch | Finance department workstations |
+| **Zone: campus_FLOOR2** | VLAN 60 | `10.150.60.0` | `/24` (`255.255.255.0`) | Core switch | General employee workstations (Floor 2) |
+| **Zone: campus_FLOOR3** | VLAN 70 | `10.150.70.128` | `/24`* | Core switch | General employee workstations (Floor 3) |
+
+\* *Floor 3 uses the upper half of the `10.150.70.0/24` block via VLSM, distinct from the `/25` management subnet occupying the lower half of the same `/24` range.*
 
 ### 3.2 IP Routing & Traffic Management
 
-* **Internal Core Routing:** The Cisco 3750G Core switch manages internal Layer 3 inter-VLAN routing for trusted campus zones (VLANs 50, 60, 70) to optimize internal bandwidth and reduce performance strain on the perimeter security appliance.
-* **Stateful Firewall Routing:** Critical networks—specifically the IT Users space (VLAN 40), the Management Zone (VLAN 500), and all independent server zones—terminate directly on the Firewall. This configuration forces all traffic crossing these boundaries to be statefully tracked and audited.
-* **Edge Multi-WAN Routing:** Static routing combined with Policy-Based Routing (PBR) on the firewall routes standard internet traffic via the MikroTik edge interface, while securely pinning corporate automation traffic to the private Cisco MPLS circuit path.
+* **Internal core routing:** The Cisco 3750G core switch handles Layer 3 inter-VLAN routing for trusted campus zones (VLANs 50, 60, 70), reducing load on the perimeter firewall.
+* **Stateful firewall routing:** The IT users zone (VLAN 40), the management zone (VLAN 500), and all server zones terminate directly on the firewall, so traffic crossing these boundaries is statefully tracked and logged.
+* **Edge multi-WAN routing:** Static routing combined with Policy-Based Routing (PBR) on the firewall sends standard internet traffic via the MikroTik edge interface, while pinning specific corporate traffic to the private MPLS circuit.
 
 ### 3.3 Backbone Redundancy & Spanning Tree Posture
 
-* **Redundant Trunking Fabric:** The uplinks connecting the perimeter firewall (`em4`, `em5`), the Core Switch, and Switch 1 are configured as IEEE 802.1Q trunks allowing all enterprise VLAN configurations.
-* **Loop Prevention & Failover:** Per-VLAN Rapid Spanning Tree Protocol (PVRST+) is enabled across the physical switching fabric. This topology guarantees a deterministic backup path; if the primary Core-to-Firewall link degrades, campus traffic dynamically reroutes through the Switch 1 transit path without session loss.
+* **Redundant trunking:** Uplinks connecting the firewall (`em4`, `em5`), the core switch, and Switch 1 are configured as 802.1Q trunks carrying all relevant VLANs.
+* **Loop prevention & failover:** Per-VLAN Rapid Spanning Tree (PVRST+) runs across the switching fabric, so if the primary core-to-firewall link degrades, campus traffic reroutes through the Switch 1 path without dropping sessions.
 
 ---
 
@@ -55,60 +59,63 @@ Traffic separation is maintained through end-to-end IEEE 802.1Q tagging mapped a
 
 ### 4.1 Edge Security & Access Control Policy
 
-The firewall operates on a strict **Default-Deny All** posture. Inter-zone communications require explicit firewall rules defined by Source IP, Destination IP, and Layer 4 Port protocols (e.g., HTTP/HTTPS, LDAP, SMB, SSH).
+The firewall enforces a default-deny posture. Inter-zone communication requires an explicit rule defined by source IP, destination IP, and Layer 4 port (HTTP/HTTPS, LDAP, SMB, SSH, etc.).
 
 ### 4.2 Intrusion Detection & Prevention (IDS/IPS)
 
-An integrated Snort engine inspects packet payloads across public-facing interfaces. It runs curated, structural deep-packet inspection rule sets to actively drop malicious traffic patterns, scanning attempts, and anomalous handshake behaviors.
+An integrated Snort engine inspects packet payloads on public-facing interfaces, running rule sets to drop known malicious patterns, scanning attempts, and anomalous handshake behavior.
 
-### 4.3 Identity-Gated Internet Access (Zero Trust Access)
+### 4.3 Identity-Gated Internet Access
 
-To prevent unauthorized or untracked internet consumption:
+To prevent unauthorized or untracked internet use:
 
-1. End-users occupy an isolated VLAN with no direct default route to the internet.
-2. Users must authenticate via an **OpenVPN** client configuration terminating directly on the firewall.
-3. User authorization, session accounting, and bandwidth allocations are managed securely through the internal Accounting Server infrastructure.
+1. End users sit in an isolated VLAN with no direct default route to the internet.
+2. Users authenticate via an OpenVPN client connection terminating on the firewall.
+3. Authorization, session accounting, and bandwidth allocation are managed through an internal accounting server.
 
 ### 4.4 Switch-Level Hardening
 
-Layer 2 network access points run rigorous security controls:
-
-* **Cisco Port Security:** Ports are locked down to sticky MAC addresses to prevent rogue endpoint installations and MAC flooding attacks.
-* **Unused Interfaces:** All unassigned physical switch ports are structurally shut down (`shutdown`) and assigned to an isolated black-hole VLAN.
+* **Port security:** Access ports are locked to sticky MAC addresses to limit rogue device connections and MAC flooding.
+* **Unused interfaces:** Unassigned switch ports are administratively shut down and placed into an isolated black-hole VLAN.
 
 ---
 
-## 5. Compute, Storage, & Virtualization
+## 5. Compute, Storage & Virtualization
 
-The private cloud environment consists of two bare-metal HPE ProLiant DL380 G9 servers running VMware ESXi 8.0 hypervisors, managed dynamically by a central VMware vCenter Server instance.
+The private compute environment consists of two HPE ProLiant DL380 G9 servers running VMware ESXi 8.0, managed by a central vCenter instance.
 
-+-------------------------------------------------------------------------+
-|                    VMware vCenter Server (10.150.70.20)                 |
-+-------------------------------------------------------------------------+
-|                               |
-+-------------------------+     +-------------------------+
-| ESXi Host 1: 10.150.70.22 |   | ESXi Host 2: 10.150.70.23 |
-+-------------------------+     +-------------------------+
-| [Main DC]   10.150.10.2 |     | [ADD DC]    10.150.20.2 |
-| [vCenter]   10.150.70.20|     | [Veeam BK]  10.150.69.58|
-| [WSUS]      10.150.10.3 |     | [Wazuh]     10.150.20.3 |
-| [Syslog]    10.150.10.4 |     | [Accounting]10.150.20.4 |
-+-------------------------+     +-------------------------+
+```
+                    VMware vCenter Server (10.150.70.20)
+                                |
+            +-------------------+-------------------+
+            |                                       |
+  ESXi Host 1: 10.150.70.22              ESXi Host 2: 10.150.70.23
+  - Main DC      10.150.10.2             - ADD DC       10.150.20.2
+  - vCenter      10.150.70.20            - Veeam BK     10.150.69.58
+  - WSUS         10.150.10.3             - Wazuh        10.150.20.3
+  - Syslog       10.150.10.4             - Accounting   10.150.20.4
+```
 
-* **Directory Services & DNS:** Built on a redundant Active Directory design (Main DC and ADD DC) utilizing a split DNS configuration. Local directory queries resolve via the Domain Controllers, while network edge name resolution runs securely via the firewall's DNS forwarder.
-* **Patch Management:** An internal Microsoft Windows Server Update Services (WSUS) platform acts as a centralized upstream source for all Windows servers and client endpoints to optimize WAN usage.
+* **Directory services & DNS:** A redundant Active Directory design (Main DC and ADD DC) with split DNS — internal queries resolve via domain controllers, while edge name resolution runs through the firewall's DNS forwarder.
+* **Patch management:** An internal WSUS instance serves as the upstream update source for Windows servers and endpoints, reducing WAN bandwidth use.
 
 ---
 
-## 6. Monitoring, Logging, & Disaster Recovery
+## 6. Monitoring, Logging & Disaster Recovery
 
-### 6.1 Security Information & Event Management (SIEM)
+### 6.1 Security Information & Event Management
 
-* **Wazuh Agents:** Installed across all domain controllers, functional servers, and end-user workstations to track file integrity, check system vulnerabilities, and monitor host behaviors.
-* **Centralized Syslog:** A Kiwi Syslog server acts as a centralized log repository, ingesting continuous state messages, login audits, and rule triggers directly from the switches and firewall.
+* **Wazuh agents** run on domain controllers, application servers, and endpoints, tracking file integrity, vulnerabilities, and host behavior.
+* **Centralized syslog** (Kiwi Syslog) ingests state messages, login audits, and rule triggers from switches and the firewall.
 
 ### 6.2 Disaster Recovery & Configuration Archiving
 
-* **Veeam Backup & Replication:** Configured with daily automated snapshot schedules targeted at mission-critical directory and accounting VMs. Backup targets write securely to a dedicated, network-isolated physical NAS environment within `Zone: server_BACKUP`.
-* **Switch Configuration Archiving:** Access and core switches use automated scripts to dump running configurations into time-stamped text files immediately upon tracking a physical configuration change.
-* **Air-Gapped Redundancy:** All critical configurations and raw Veeam backup files are manually copied to external physical hard disks at regular intervals to safeguard against potential ransomware scenarios
+* **Veeam Backup & Replication** runs scheduled snapshots of critical directory and accounting VMs, writing to an isolated NAS target in the backup zone.
+* **Switch configuration archiving:** Scripts dump running configuration to timestamped files when a change is detected.
+* **Air-gapped redundancy:** Critical configurations and backup files are periodically copied to offline physical media as ransomware protection.
+
+---
+
+## A note on this document
+
+This HLD reflects my operational understanding of an architecture I worked within, not a design I authored from a blank page. I've written it up in this format deliberately, as practice for the kind of design documentation expected in network design and cloud networking roles — areas I'm actively moving toward after four years focused primarily on implementation and maintenance.

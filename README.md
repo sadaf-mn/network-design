@@ -1,68 +1,56 @@
-# Enterprise-Grade Secure Hybrid Network Architecture
+# Enterprise Secure Hybrid Network — Architecture Documentation
 
 ## What this is
 
-This project showcases a secure, high-availability hybrid enterprise network design featuring a segmented multi-tier architecture. It integrates dedicated security zones via a Next-Generation Firewall (NGFW), a collapsed-core switching fabric with full backbone redundancy, a virtualized private cloud environment utilizing VMware ESXi 8.0 on HPE ProLiant G9 hardware, and secure multi-site WAN connectivity via an MPLS backbone and remote access VPNs.
+This project documents the architecture of a secure, segmented enterprise network: a Next-Generation Firewall (NGFW) acting as a zero-trust policy enforcement point, a collapsed-core switching fabric with redundant trunking, a virtualized compute environment on VMware ESXi, and multi-site WAN connectivity via MPLS and remote-access VPN.
+
+It includes a full High-Level Design (HLD) document, an IP addressing and micro-segmentation plan, and an architecture diagram.
 
 ## Why I built it
 
-I designed and implemented this architecture to demonstrate modern infrastructure engineering principles, focusing on high availability, application-layer micro-segmentation, defensive posture hardening, and automated infrastructure maintenance. It serves as a sanitized, production-ready blueprint of an enterprise infrastructure optimized for secure data transit, centralized endpoint visibility, and robust disaster recovery.
+I worked hands-on with this network infrastructure for four years as a Network Security Engineer, primarily implementing, maintaining, and hardening designs within an existing architecture — including firewall policy management, VLAN segmentation, VPN deployment, and SIEM/monitoring integration.
 
-## Technologies used
+This repository is a sanitized, generalized reconstruction of that environment (all company-identifying details removed), written up as formal documentation. I had not previously produced this kind of High-Level Design and IP addressing documentation in a professional setting, so this project also represents my first time formally documenting infrastructure I understood operationally but had only configured, not authored as a top-down design — a skill I'm deliberately building as I move toward network design and cloud networking roles.
 
-* **Routing & Switching:** Cisco 3750G (Core), Cisco 2960G/2960X (Access), Cisco Routers (MPLS WAN), MikroTik (Internet Edge)
-* **Virtualization & Compute:** HPE ProLiant DL380 G9 Servers, VMware vSphere ESXi 8.0, VMware vCenter Server
-* **Security & Edge:** Enterprise Next-Generation Firewall (with Snort IDS/IPS & OpenVPN), Cisco Port Security, Wazuh SIEM/EDR agents
-* **Infrastructure Services:** Active Directory Domain Services (AD DS), Microsoft WSUS, SolarWinds Kiwi Syslog, Veeam Backup & Replication, NAS Local Storage
+## Technologies represented
+
+* **Routing & Switching:** Cisco 3750G (core), Cisco 2960G/2960X (access), Cisco router (MPLS WAN), MikroTik (internet edge)
+* **Virtualization & Compute:** HPE ProLiant DL380 G9, VMware ESXi 8.0, VMware vCenter
+* **Security:** Next-Generation Firewall with Snort IDS/IPS, OpenVPN, Cisco port security
+* **Monitoring & Backup:** Wazuh SIEM, SolarWinds Kiwi Syslog, Veeam Backup & Replication
+* **Identity & Infrastructure Services:** Active Directory Domain Services, WSUS
 
 ## Architecture
 
-+-------------------+
-                        |   MikroTik Edge   | ----> Public Internet
-                        +-------------------+
-                                  | (em0)
-+-------------------+ (em1)  +-----------+ (em2/em3)   +--------------------+
-| Cisco MPLS Router |-------|  Firewall  |------------| ESXi Hypervisors   |
-+-------------------+       +-----------+            | (Server Zones /28) |
-                              | (em5)  | (em4)       +--------------------+
-                              |        |                       | (VLAN 180)
-                        Trunk |        | Trunk                 v
-                              |        +---------------+ +--------------+
-                              v                        | |  NAS Storage |
-                        +----------+      Trunk        v +--------------+
-                        | Switch 1 |---------------->+------------------+
-                        | (2960G)  |                 | Cisco 3750G Core |
-                        +----------+                 +------------------+
-                         (IT Users)                     |    |         |
-                                      +-----------------+    |         +-----------------+
-                                      |                      v                           |
-                                 +----------+           +----------+                +----------+
-                                 | Switch 2 |           | Switch 3 |                | Switch 4 |
-                                 | (2960X)  |           | (2960G)  |                | (2960X)  |
-                                 +----------+           +----------+                +----------+
-                                  (Finance)              (Floor 2)                   (Floor 3)
+![Network Diagram](diagrams/network-diagram.png)
 
-The network relies on a collapsed-core switching topology with redundant trunking paths. The perimeter NGFW acts as the centralized policy enforcement engine for all virtual server zones and the IT management segment, while internal general campus routing is offloaded to a Layer 3 Cisco core switch. A high-availability loop between the Firewall, Switch 1, and the Core Switch is secured using Rapid Spanning Tree Protocol (RSTP) to prevent network downtime.
+The network is split into four functional zones — Edge/WAN, Server/Compute, Campus/User, and Management — with the firewall acting as the central policy enforcement point for all inter-zone traffic. General campus-to-campus routing is offloaded to a Layer 3 core switch to reduce load on the firewall, while all traffic touching server zones or the management segment is routed directly through the firewall for full stateful inspection.
 
-## Key features
+A redundant trunk topology between the firewall, core switch, and access switch 1 is protected with Per-VLAN Rapid Spanning Tree (PVRST+), so a single link failure does not cause an outage.
 
-* **Application-Layer Micro-Segmentation:** Compute resources and VMs are strictly isolated into distinct subnet masks (`/28` and `/29` spaces) depending on their functional requirements to limit the network blast radius.
-* **Hardened Management Zone:** Hypervisor VMkernels, the central vCenter appliance, and physical network management interfaces are restricted entirely to a private, high-security `/25` segment (VLAN 500).
-* **Zero-Trust Firewall Policy:** Explicit whitelist filtering strictly enforces source IP, destination IP, and specific service ports; all other traffic is blocked via default-deny rules.
-* **Identity-Based Network Access:** Internet access is strictly gated behind an OpenVPN server running on the NGFW, authenticated against a centralized user accounting database.
-* **Proactive Security Hardening & SIEM:** Layer 2 switch ports are protected with MAC-limiting port security. Endpoint logs and system state events are continuously shipped via Wazuh agents and Kiwi Syslog to a centralized monitoring infrastructure.
-* **Automated Configuration Backup & DR:** Features automated, state-change triggered Cisco iOS configuration archives alongside automated Veeam VM backups targeting an isolated NAS storage infrastructure within a dedicated backup security zone.
+## Key architectural elements
 
-## How to run it
+* **Micro-segmentation:** Server and application workloads are isolated into purpose-specific VLANs and subnets (`/28` and `/29` ranges) rather than a flat network, limiting the blast radius of any single compromised host.
+* **Hardened management plane:** Hypervisors, vCenter, and core switch management interfaces sit in a dedicated, restricted `/25` management subnet, separate from data-plane traffic.
+* **Default-deny firewall policy:** All inter-zone traffic is explicitly whitelisted by source, destination, and port; everything else is dropped by default.
+* **Identity-gated internet access:** End users have no direct route to the internet — access is only available through an authenticated OpenVPN tunnel terminating on the firewall.
+* **Layer 2 hardening:** Access ports use sticky MAC port security, and all unused ports are administratively shut down and parked in an isolated VLAN.
+* **Centralized monitoring:** Wazuh agents and centralized syslog provide visibility across servers, switches, and the firewall.
+* **Backup and disaster recovery:** Automated Veeam backups target an isolated backup VLAN, with periodic air-gapped copies to physical media as ransomware protection.
 
-As this represents a high-level conceptual structural design, the deployment can be replicated or simulated using the following steps:
+## Documents in this repository
 
-1. **Emulation:** Import the provided network topology layout into **GNS3** or **Cisco Packet Tracer** using equivalent Cisco IOS images.
-2. **Hypervisor Provisioning:** Deploy a VMware vSphere home lab environment, establishing the distributed vSwitches matching the designated VLAN IDs.
-3. **Firewall Ruleset Execution:** Utilize the template configuration matrix located in the `/config` directory of this repo to seed base object groups, Snort rules, and NAT rules.
+* [High-Level Design](designs/hld-utm-deployment.md) — full architecture rationale, zone definitions, and security controls
+* [IP Addressing Plan](docs/ip-addressing-plan.md) — VLAN, subnet, and address allocation detail
 
-## What I learned
+## How to explore this design
 
-* **Advanced Edge Engineering:** Gained deep experience configuring multi-WAN routing topologies, carefully managing stateful inspection tracking between a standard internet breakout and a private MPLS enterprise path.
-* **Backbone Redundancy & Spanning Tree Optimization:** Designed a loop-free redundant switching backbone using Per-VLAN Rapid Spanning Tree Protocol (PVRST+) to facilitate stateful interface failovers between edge firewalls and access switch rings.
-* **Variable Length Subnet Masking (VLSM) Execution:** Applied precision IP planning to balance low address-wastage spaces (like small `/29` segments for critical backup targets) with highly dense `/24` or `/25` subnets for campus distribution zones.
+This repository is documentation, not a deployable codebase — there is no live infrastructure attached to it. To explore or validate the design concepts:
+
+1. Import the topology into **GNS3** or **Cisco Packet Tracer** using equivalent IOS images to simulate the routing and switching behavior.
+2. Reference the IP addressing plan to recreate the VLAN and subnet structure in a lab environment.
+3. The firewall ruleset, Snort rules, and NAT policy are described conceptually in the HLD; no actual configuration files are included, since these were tied to production infrastructure and are not reproducible as generic templates without further work.
+
+## What I learned writing this up
+
+Translating infrastructure I had operated for years into formal design documentation made me notice how much implicit reasoning sits behind decisions that feel routine day to day — for example, why certain traffic is allowed to route locally on the core switch while other traffic must traverse the firewall, or why specific subnet sizes were chosen for different workloads. Writing it down clearly, in English, for the first time was its own exercise — this is a skill I'm continuing to build alongside the technical content.
